@@ -1,0 +1,16 @@
+# Questa build output (regenerated every run, never commit)
+work/
+transcript
+modelsim.ini
+*.wlf
+wlf*
+*.log
+*.vstf
+*.ucdb
+covhtmlreport/
+*.dbg
+qrun.out/
+# Editor / OS junk
+.vscode/*.log
+Thumbs.db
+.DS_Store
