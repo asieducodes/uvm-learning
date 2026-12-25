@@ -1,2 +1,2 @@
-TOP = tb_top
+TOP = tb
 include ../../scripts/common.mk

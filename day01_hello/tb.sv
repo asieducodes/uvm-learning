@@ -18,13 +18,14 @@ class t extends uvm_test;
   endfunction
 
   task run_phase(uvm_phase phase);   // argument must be named "phase" (Questa vlog-2911)
-    phase.raise_objection(this);
+//    phase.raise_objection(this);
     repeat (5) begin
+      #10
       void'(randomize());
       cg.sample();
       `uvm_info("T", $sformatf("x=%0d", x), UVM_LOW)
     end
-    phase.drop_objection(this);
+   // phase.drop_objection(this);
   endtask
 endclass
 
