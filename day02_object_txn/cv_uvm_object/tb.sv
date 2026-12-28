@@ -69,3 +69,5 @@ function new(string name="reg_transaction");
     super.new(name);
 endfunction
 endclass
+
+// uvm_component
