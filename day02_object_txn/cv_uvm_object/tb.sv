@@ -70,4 +70,130 @@ function new(string name="reg_transaction");
 endfunction
 endclass
 
-// uvm_component
+// UVM DRIVER
+class reg_driver extends uvm_driver;
+    `uvm_component_utils(reg_driver)
+    virtual reg_if vif;
+    function new(string name="reg_driver", uvm_component parent);
+        super.new(name,parent);
+    endfunction
+    // get the interface handle
+    virtual function void build_phase(uvm_phase phase);
+        super.build_phase(phase);
+        if (!uvm_config_db #(virtual reg_if)::get(this,"","vif",vif))begin 
+            `uvm_fatal(get_type_name(), "Didn't get handle to virtual interface reg_if")
+        end
+    endfunction
+    // run phase
+    virtual task run_phase(uvm_phase phase);
+        reg_transaction tr;
+        @(posedge vif.rst_n);
+        forever begin 
+            // 1. Get next item from the sequencer
+            seq_item_port.get_next_item(tr);
+            // 2. Drive request signals, then wait for the DUT to work on them
+            @(posedge vif.clk);
+            vif.wr_en <= tr.wr_en;
+            vif.rd_en <= tr.rd_en;
+            vif.addr <= tr.addr;
+            vif.wdata <= tr.wdata;
+            @(posedge vif.clk);
+            // Clear the request now that the DUT has sampled it once so it does not repeat
+            vif.wr_en <= 0;
+            vif.rd_en <= 0;
+            // 3. For a read, rdata is not valid until one cycle later
+            if(tr.rd_en) begin 
+                @(posedge vif.clk);
+                tr.rdata = vif.rdata;
+            end
+            // 4. Tell the sequencer this item is done 
+            seq_item_port.item_done();
+        end
+    endtask
+        // task using get() and put()
+        // virtual task run_phase(uvm_phase phase);
+        //     reg_transaction tr;
+        //     forever begin 
+        //         // 1. Finish item in the sequence is unblocked here: immediately
+        //         seq_item_port.get(tr);
+
+        //         // 2. Drive the signals to the interface
+        //         @(posedge vif.clk);
+        //         vif.wr_en <= tr.wr_en;
+        //         vif.rd_en <= tr.rd_en;
+        //         vif.addr <= tr.addr;
+        //         vif.wdata <= tr.wdata;
+
+        //         // 3. Indicate the item has actually finished, separately from the step 1
+        //         seq_item_port.put(tr);
+        //     end
+        // endtask
+endclass
+
+
+// UVM MONITOR
+
+class reg_monitor extends uvm_monitor;
+    `uvm_component_utils(reg_monitor)
+    unsigned int tr_count = 0;
+    // transaction handle
+    virtual reg_transaction tr;
+    // analysis port for the monitor
+    uvm_analysis_port #(reg_transaction) mon_analysis_port;
+    function new(string name="reg_monitor", uvm_component parent);
+        super.new(name,parent);
+    endfunction
+    virtual function void build_phase(uvm_phase phase);
+        super.build_phase(phase);
+        mon_analysis_port = new("mon_analysis_port",this);
+        if (!uvm_config_db #(virtual reg_if)::get(this,"","vif",vif)) begin 
+            `uvm_error(get_type_name(), "Didn't get handle to virtual interface reg_if")
+        end
+    endfunction
+    // run phase: to monitor and not to drive the transaction
+    virtual task run_phase (uvm_phase phase);
+        reg_transaction tr;
+        forever begin 
+            @(posedge vif.clk);
+            if(vif.wr_en) begin 
+                tr = reg_transaction::type_id::create("tr",this);
+                tr.wr_en = 1;
+                tr.addr = vif.addr;
+                tr.wdata = vif.wdata;
+                tr_count++;
+                `uvm_info(get_type_name(), $sformatf("Captured transaction = %0d", tr_count), UVM_LOW)
+                mon_analysis_port.write(tr);
+                
+            end
+            else if (vif.rd_en) begin 
+                tr = reg_transaction::type_id::create("tr", this);
+                tr.rd_en = 1;
+                tr.addr = vif.addr;
+            end
+            // rdata is not valid until one cycle after rd_en, same as the driver waits
+            tr.rdata = vif.rdata;
+            tr_count++;
+            `uvm_info(get_type_name(), $sformatf("Captured transaction = %0d", tr_count), UVM_LOW)
+            mon_analysis_port.write(tr);
+    
+        end
+
+    endtask
+
+endclass
+
+// Additional notes about the uvm knobs
+// bit enable_check = 1;
+// bit enable_coverage = 1;
+
+// virtual task run_phase(uvm_phase phase);
+//     ```
+//     if (enable_check)
+//         check_protocol(tr);
+//     if (enable_coverage)
+//         cg_trans.sample();
+
+
+// uvm_config_db #(bit)::set(this, "*.agt0.monitor", "enable_check", 0);
+// uvm_config_db #(bit)::set(this, "*.agt0.monitor", "enable_coverage", 0);
+// endtask
