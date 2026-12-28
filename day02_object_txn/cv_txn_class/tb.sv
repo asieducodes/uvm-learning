@@ -134,8 +134,8 @@ class top_comp extends uvm_component;
         `uvm_info("tag", $sformatf("has_child('m_apb_agent') = %0d", has_child("m_apb_agent")), UVM_LOW)
         `uvm_info("tag", $sformatf("get_depth = %0d", get_depth()), UVM_LOW)
 
-        // Lookup failure will result in a warning
-        l_comp_h = lookup("m_apb_monitor");
+        // Lookup failure will result in a warning without the direcct full path
+        l_comp_h = lookup("m_apb_agent.m_apb_monitor");
         if (l_comp_h != null)
             `uvm_info("tag", $sformatf("Found %s", l_comp_h.get_full_name()), UVM_LOW)
 
