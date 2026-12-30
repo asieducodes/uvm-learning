@@ -197,3 +197,85 @@ endclass
 // uvm_config_db #(bit)::set(this, "*.agt0.monitor", "enable_check", 0);
 // uvm_config_db #(bit)::set(this, "*.agt0.monitor", "enable_coverage", 0);
 // endtask
+
+ //uvm_subscriber class 
+ virtual class uvm_subscriber #(type T = int) extends uvm_component;
+    typedef uvm_subscriber #(T) this_type;
+    uvm_analysis_imp #(T, this_type) analysis_export;
+    function new(string name, uvm_component parent);
+    super.new(name, parent);
+    analysis_export = new("analysis_imp", this);
+    endfunction
+    pure virtual function void write(T t);
+ endclass
+
+
+// reg_coverage
+class reg_coverage extends uvm_subscriber #(reg_transaction);
+    `uvm_component_utils(reg_coverage)
+    covergroup cg_reg_transaction;
+        coverpoint trans.addr;
+        coverpoint trans.wr_en;
+        coverpoint trans.rd_en;
+    endgroup
+
+    reg_transaction trans; // an instance of the transaction
+    function new(string name, uvm_component parent);
+        super.new(name,parent);
+        cg_reg_transaction = new();
+    endfunction
+
+    virtual function void write(reg_transaction t);
+        trans = t;
+        cg_reg_transaction.sample();
+    endfunction
+endclass
+
+// connecting the monitor to the subscriber
+// virtual function void connect_phase(uvm_phase phase);
+//     super.connect_phase(phase);
+//     m_monitor.mon_analysis_port.connect(m_coverage.analysis_export);
+// endfunction
+
+// Sequencer
+// connecting the sequencer to the reg_driver
+virtual function void build_phase(uvm_phase phase);
+    super.build_phase(phase);
+    m_sequencer = uvm_sequencer #(reg_transaction)::type_id::create("m_sequencer", this);
+    m_driver = reg_driver::type_id::create("m_driver", this);
+endfunction
+
+virtual function void connect_phase(uvm_phase phase);
+    super.connect_phase(phase);
+    // connect the driver's seq_item_port to the sequencer's seq_item_export
+    m_driver.seq_item_port.connect(m_sequencer.seq_item_export );
+endfunction
+
+// custom sequencer
+class req_sequencer extends uvm_sequencer #(reg_transaction);
+    `uvm_component_utils(reg_sequencer)
+    // field for maximum transactions
+    int max_transactions = 100;
+    function new(string name="reg_sequencer", uvm_component parent);
+        super.new(name,parent);
+    endfunction
+endclass
+
+// p_sequencer and m_sequencer
+class reg_limited_sequence extends uvm_sequence #(reg_transaction);
+    `uvm_object_utils(reg_limited_sequence)
+    `uvm_declare_p_sequencer(reg_sequencer)
+    function new(string name, uvm_component parent);
+        super.new(name,parent);
+    endfunction
+
+    virtual task body();
+        // max_transactions only exists in reg_sequencer so p_sequencer is needed
+        repeat(p_sequencer.max_transactions) begin 
+            req = reg_transaction::type_id_create("req");
+            start_item(req);
+            if (!req.randomize()) `uvm_error("SEQ", "Randomization Failed")
+            finish_item(req);
+        end
+    endtask
+endclass

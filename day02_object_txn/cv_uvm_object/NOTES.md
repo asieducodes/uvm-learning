@@ -15,3 +15,7 @@ Because rdata is driven inside a clocked block, its new value only appears on th
 
 - Why does a DUT with a fixed latency for every operation need no done signal?
 Answer: The testbench always knows when an operation ends
+
+- Why is this connection made in connect_phase rather than build_phase, where m_sequencer and m_driver are created?
+Answer: Both components need to exist before we can connect them, and we can't call .connect() on a handle that has not been created / assigned yet.
+`build_phase` constructs the entire hierarchy and `connect_phase` runs afterwards
