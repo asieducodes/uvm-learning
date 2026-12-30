@@ -252,7 +252,7 @@ virtual function void connect_phase(uvm_phase phase);
 endfunction
 
 // custom sequencer
-class req_sequencer extends uvm_sequencer #(reg_transaction);
+class reg_sequencer extends uvm_sequencer #(reg_transaction);
     `uvm_component_utils(reg_sequencer)
     // field for maximum transactions
     int max_transactions = 100;
@@ -279,3 +279,28 @@ class reg_limited_sequence extends uvm_sequence #(reg_transaction);
         end
     endtask
 endclass
+
+// Sequence 
+class reg_sequence extends uvm_sequence #(reg_transaction);
+    `uvm_object_utils(reg_sequence)
+
+    function new(string name = "reg_sequence");
+        super.new(name);
+    endfunction
+    // writing the body(): where the stimulus actually stays
+    virtual task body();
+        repeat(5) begin 
+            req = reg_transaction::type_id::create("req");
+            start_item(req);
+            assert(req.randomize() with {wr_en == 1};);
+            finish_item(req);
+        end
+    endtask
+endclass
+
+/* Starting a specific sequencer
+
+reg_sequence seq;
+seq = reg_sequence::type_id::create("reg_sequence");
+seq.start(m_sequence);
+*/
