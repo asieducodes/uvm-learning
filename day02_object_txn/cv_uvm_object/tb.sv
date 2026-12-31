@@ -304,3 +304,174 @@ reg_sequence seq;
 seq = reg_sequence::type_id::create("reg_sequence");
 seq.start(m_sequence);
 */
+
+// using a pre_body and post_body to raise objections 
+class reg_sequence extends uvm_sequence;
+    `uvm_object_utils(reg_sequencer)
+    function new(string name);
+        super.new(name);
+    endfunction
+    virtual task pre_body();
+        uvm_phase starting_phase = get_starting_phase();
+        if(starting_phase != null)
+            starting_phase.raise_objection(this);
+    endtask
+    int unsigned num_of_txn = 5;
+    virtual task body();
+        repeat(num_of_txn);
+        req = reg_transaction.type_id::create("req"); // creating
+        start_item( req);
+        assert(req.randomize());
+        finish_item(req);
+
+    endtask
+      virtual task post_body();
+        uvm_phase starting_phase = get_starting_phase();
+        if(starting_phase != null)
+         `uvm_info("logs", $sformatf("Sent %0d transactions", num_of_txn), UVM_LOW)
+            starting_phase.drop_objection(this);
+    endtask
+
+endclass
+
+// Setting a default sequence
+// uvm_config_db #(uvm_object_wrapper)::set(this, "<sequencer_instance_path>.run_phase",
+// "default_sequence", reg_sequence::type_id::get());
+
+class reg_agent extends uvm_agent;
+    `uvm_component_utils(reg_agent)
+    // Declare handles foe every component
+    reg_driver m_driver;
+    reg_monitor m_monitor;
+    reg_sequencer m_sequencer;
+    reg_coverage m_coverage;
+
+    // bit for building the coverage
+    bit enable_coverage;
+
+    function new(string name, uvm_component parent);
+        super.new(name,parent);
+    endfunction
+    virtual function void build_phase(uvm_phase phase);
+        super.build_phase(phase);
+        if(get_is_active()) begin 
+            m_driver = reg_driver::type_id::create("m_driver");
+            m_sequencer = reg_sequencer::type_id::create("m_sequencer");
+        end
+        else begin 
+            m_monitor = reg_monitor::type_id::create("m_monitor");
+           if (enable_coverage) 
+            m_coverage = reg_coverage::type_id::create("m_coverage")
+        end
+    endfunction
+
+    // connect_phase: to connect the components
+    virtual function void connect_phase(uvm_phase phase);
+        super.connect_phase(phase);
+        if(get_is_active()) begin 
+            m_driver.seq_item_port.connect(m_sequencer.seq_item_export);
+        end
+        else begin 
+            if (enable_coverage)
+                m_monitor.mon_analysis_port.connect(m_coverage.analysis_export);
+        end
+    endfunction
+
+endclass
+
+// The scoreboard for the reg_block
+class reg_scoreboard extends uvm_scoreboard;
+    `uvm_component_utils(reg_scoreboard)
+    // declare an analysis implementation port
+    uvm_analysis_imp #(reg_transaction, reg_scoreboard);
+    // fields for the memory block
+    bit[7:0] expected_mem[16];
+    bit      written [16];
+    int unsigned mismatches = 0;
+    function new(string name, uvm_component parent);
+        super.new(name,parent);
+    endfunction
+    virtual function void build_phase(uvm_phase phase);
+        super.build_phase(phase);
+        ap_imp = new("ap_imp", this);
+    endfunction
+
+    virtual function void write(reg_transaction tr);
+        if(tr.wr_en) begin 
+            expected_mem[tr.addr] = tr.wdata;
+            written[tr.addr] = 1;
+        end
+        else if(tr.rd_en) begin 
+            if(!written[tr.addr]) begin 
+                `uvm_info(get_type_name(),$sformatf("addr=%0d read before any write skipping check",tr.addr), UVM_LOW)
+            end
+            else if(tr.rdata != expected_mem[tr.addr]) begin
+            `uvm_error(get_type_name(),$sformatf("Mismatch at addr=%0d expected=%0h actual=%0h",tr.addr, expected_mem[addr], tr.rdata))
+            mismatches++;
+            end 
+            end
+        else begin 
+            `uvm_info(get_type_name(), $sformatf("addr=%0d matched: 0x%0h",tr.addr,tr.rdata))
+        end
+    endfunction
+    virtual function void report_phase(uvm_phase phase);
+        //super.report_phase(phase);
+        `uvm_info(get_type_name(),$sformatf("Total Mismatches: %0d",mismatches), UVM_LOW)
+    endfunction
+endclass
+
+// reg_env
+class reg_env extends uvm_env;
+    `uvm_component_utils(reg_env)
+    reg_agent m_agent;
+    reg_scoreboard m_scoreboard;
+    function new(string name, uvm_component parent);
+        super.new(name,parent);
+    endfunction
+    virtual function void build_phase(uvm_phase phase);
+        super.build_phase(phase);
+        m_agent = reg_agent::type_id::create("m_agent", this);
+        m_scoreboard = reg_scoreboard::type_id::create("m_scoreboard", this);
+    endfunction
+
+    virtual function void connect_phase(uvm_phase phase);
+        super.connect_phase(phase);
+        m_agent.m_monitor.mon_analysis_port.connect(m_scoreboard.ap_imp);
+    endfunction
+endclass
+
+// uvm_test
+class reg_test extends uvm_test;
+    `uvm_component_utils(reg_test)
+    reg_env m_top_env;
+    function new(string name, uvm_component parent);
+        super.new(name,parent);
+    endfunction
+
+    virtual function void build_phase(uvm_phase phase);
+        super.build_phase(phase);
+        m_top_env = reg_env::type_id::create("m_top_env", this);
+    endfunction
+
+    virtual function void end_of_elaboration_phase(uvm_phase phase);
+        uvm_top.print_topology();
+    endfunction
+    // start a sequence in run_phase
+    virtual task run_phase(uvm_phase phase);
+        reg_sequence m_seq = reg_sequence::type_id::create("m_seq");
+        phase.raise_objection(this);
+        m_seq.start(m_top_env.m_agent.m_sequencer);
+        phase.drop_objection();
+    endtask
+
+    // setting a real default sequence
+    function void start_of_simulation_phase(uvm_phase phase);
+        super.start_of_simulation_phase(phase);
+        uvm_config_db #(uvm_object_wrapper)::set(this,"m_top_env.m_agent.m_sequencer.run_phase","default_sequence",reg_sequence::type_id::get());
+    endfunction
+endclass
+
+
+module tb_top;
+initial run_test();
+endmodule
