@@ -471,7 +471,76 @@ class reg_test extends uvm_test;
     endfunction
 endclass
 
+// A derivative sequence
+class reg_write_only_sequence extends reg_sequence;
+    `uvm_object_utils(reg_write_only_sequence)
+    function new(string name);
+        super.new(name);
+    endfunction
+    virtual task body();
+        repeat(5) begin 
+            req = reg_transaction::type_id::create("req");
+            start_item(req);
+            assert(req.randomize() with {wr_en == 1;});
+            finish_item(req);
+        end
+    endtask
+endclass
 
+// Derivative test
+class reg_write_only_test extends reg_test;
+    `uvm_component_utils(reg_write_only_test)
+    function new(string name, uvm_component parent);
+        super.new(name,parent);
+    endfunction
+    virtual task run_phase(uvm_phase phase);
+        reg_write_only_sequence m_seq = reg_write_only_sequence::type_id::create("m_seq");
+        phase.raise_objection(this);
+        m_seq.start(m_top_env.m_agent.m_sequencer);
+        phase.drop_objection(this);
+    endtask
+endclass
+// a derivative test for re_read_only_test & reg_read_only_sequence
+class reg_read_only_sequence extends reg_sequence;
+    `uvm_object_utils(reg_read_only_sequence)
+    function new(string name);
+        super.new(name);
+    endfunction
+    virtual task body();
+        repeat(5) begin 
+            req = reg_transaction::type_id::create("req");
+            start_item(req);
+            assert(req.randomize() with {rd_en == 1;});
+            finish_item(req);
+        end
+    endtask
+endclass
+class reg_read_only_test extends reg_test;
+    `uvm_component_utils(reg_read_only_test)
+    function new(string name, uvm_component parent);
+        super.new(name,parent);
+    endfunction
+    virtual task run_phase(uvm_phase phase);
+        reg_write_only_sequence m_seq = reg_read_only_sequence::type_id::create("m_seq");
+        phase.raise_objection(this);
+        m_seq.start(m_top_env.m_agent.m_sequencer);
+        phase.drop_objection(this);
+    endtask
+endclass
 module tb_top;
-initial run_test();
+    import uvm_pkg::*;
+    `include "uvm_macros.svh"
+    bit clk;
+    always #10 clk = ~clk;
+    reg_if reg_if0(clk);
+    reg_block dut0(reg_if0);
+initial begin
+    uvm_config_db #(virtual reg_if)::set(null, "uvm_test_top.*","vif", reg_if0);
+    run_test("reg_t est");
+end
+// VCD Waveform
+initial begin 
+    $dumpfile("dump.vcd");
+    $dumpvars;
+end
 endmodule
